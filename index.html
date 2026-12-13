@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>海洋塑膠環流累積模擬 — 示意模型</title>
+<style>
+  :root{--bg:#071826;--card:#0d2a40;--ink:#e8f2f8;--muted:#9db8c8;--accent:#ffb340;--accent2:#39c2d7;--line:#1d435f}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,"PingFang TC","Microsoft JhengHei",sans-serif;background:var(--bg);color:var(--ink);line-height:1.55}
+  header,main,footer{max-width:1020px;margin:0 auto;padding:0 14px}
+  header{padding-top:22px}
+  h1{font-size:1.55rem;margin:.2em 0}
+  .sub{color:var(--muted);margin:.2em 0 1em}
+  .badge{display:inline-block;background:#5a3b07;color:#ffd88a;border:1px solid #a97a1f;border-radius:999px;padding:.08em .7em;font-size:.82rem;margin-left:.4em;vertical-align:middle}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin:14px 0}
+  canvas{width:100%;height:auto;display:block;border-radius:10px;background:#0a2e4a}
+  .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+  button{background:#14486b;color:var(--ink);border:1px solid #2a6a94;border-radius:9px;padding:.5em .95em;font-size:.95rem;cursor:pointer}
+  button:hover{background:#1a5a86}
+  button.primary{background:#8a5a08;border-color:#c98d1d}
+  .controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(215px,1fr));gap:12px 20px}
+  .ctl label{display:flex;justify-content:space-between;font-size:.9rem;color:var(--muted);margin-bottom:2px}
+  .ctl label b{color:var(--ink);font-weight:600}
+  input[type=range]{width:100%;accent-color:var(--accent)}
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(138px,1fr));gap:10px}
+  .stat{background:#0a2236;border:1px solid var(--line);border-radius:10px;padding:9px 11px}
+  .stat .k{font-size:.8rem;color:var(--muted)}
+  .stat .v{font-size:1.22rem;font-weight:700}
+  .legend{font-size:.86rem;color:var(--muted)}
+  .dot{display:inline-block;width:.7em;height:.7em;border-radius:50%;margin:0 .25em 0 .8em;vertical-align:baseline}
+  h2{font-size:1.1rem;margin:.4em 0}
+  code{background:#0a2236;padding:.05em .35em;border-radius:5px;font-size:.88em}
+  footer{color:var(--muted);font-size:.85rem;padding-bottom:30px}
+  .chk{display:flex;align-items:center;gap:.45em;font-size:.95rem;cursor:pointer}
+  input[type=checkbox]{width:1.1em;height:1.1em;accent-color:var(--accent)}
+</style>
+</head>
+<body>
+<header>
+  <h1>海洋塑膠環流累積模擬<span class="badge">示意模型</span></h1>
+  <p class="sub">塑膠粒子被風格化的五大副熱帶環流（gyre）平流輸送：旋轉流場 + Ekman 輻合把漂浮物推向環流中心，西邊界流（黑潮、灣流等）把河口排放帶往外洋，再加上風阻（windage）與湍流擴散，逐漸在「垃圾帶」累積。調整清理強度，看看移除速率能不能追上累積。</p>
+</header>
+<main>
+  <section class="card">
+    <canvas id="cv" width="960" height="540" aria-label="海洋塑膠粒子漂移模擬畫布"></canvas>
+    <div class="row">
+      <button id="btnPlay" class="primary">⏸ 暫停</button>
+      <button id="btnBurst">🌊 從河口釋放 500 顆</button>
+      <button id="btnYear">⏩ 快轉 1 年</button>
+      <button id="btnDecade">⏩ 快轉 10 年</button>
+      <button id="btnReset">↺ 重置</button>
+      <label class="chk"><input type="checkbox" id="chkHeat"> 顯示累積熱區圖</label>
+      <label class="chk"><input type="checkbox" id="chkCont" checked> 連續排放</label>
+    </div>
+    <p class="legend">圖例：<span class="dot" style="background:#ffd166"></span>漂浮中
+      <span class="dot" style="background:#b08968"></span>擱淺上岸
+      <span class="dot" style="background:#ff5d5d"></span>河口釋放點（示意位置）
+      ○ 環流中心與核心區（虛線圈，清理作業範圍）；箭頭為旋轉方向（北半球順時針、南半球逆時針）。陸地輪廓高度簡化。初始粒子混合了「既有累積帶 + 全洋背景 + 河口排放」的示意分布。</p>
+  </section>
+
+  <section class="card">
+    <h2>即時統計</h2>
+    <div class="stats">
+      <div class="stat"><div class="k">模擬時間</div><div class="v" id="stTime">0 年</div></div>
+      <div class="stat"><div class="k">漂浮中粒子</div><div class="v" id="stAfloat">0</div></div>
+      <div class="stat"><div class="k">擱淺上岸</div><div class="v" id="stBeached">0</div></div>
+      <div class="stat"><div class="k">已被清理移除</div><div class="v" id="stRemoved">0</div></div>
+      <div class="stat"><div class="k">累計釋放</div><div class="v" id="stReleased">0</div></div>
+      <div class="stat"><div class="k">位於環流核心比例</div><div class="v" id="stCore">0%</div></div>
+      <div class="stat"><div class="k">最熱格濃度（相對均勻）</div><div class="v" id="stPeak">×0</div></div>
+      <div class="stat"><div class="k">距最近環流中心平均</div><div class="v" id="stDist">—</div></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>參數與情境</h2>
+    <div class="controls">
+      <div class="ctl"><label>風阻係數 windage <b id="vWindage"></b></label>
+        <input type="range" id="inWindage" min="0" max="5" step="0.1" value="1"></div>
+      <div class="ctl"><label>Ekman 輻合強度 k <b id="vConv"></b></label>
+        <input type="range" id="inConv" min="0" max="0.5" step="0.01" value="0.25"></div>
+      <div class="ctl"><label>湍流擴散 D（°²/日） <b id="vDiff"></b></label>
+        <input type="range" id="inDiff" min="0" max="0.08" step="0.0025" value="0.015"></div>
+      <div class="ctl"><label>環流流速峰值（°/日） <b id="vStrength"></b></label>
+        <input type="range" id="inStrength" min="0.01" max="0.12" step="0.005" value="0.055"></div>
+      <div class="ctl"><label>🧹 清理強度（核心區 %/年） <b id="vCleanup"></b></label>
+        <input type="range" id="inCleanup" min="0" max="60" step="1" value="0"></div>
+      <div class="ctl"><label>連續排放速率（顆/日） <b id="vRate"></b></label>
+        <input type="range" id="inRate" min="0" max="20" step="0.5" value="2"></div>
+      <div class="ctl"><label>模擬速度（日/幀） <b id="vSpeed"></b></label>
+        <input type="range" id="inSpeed" min="0.5" max="30" step="0.5" value="4"></div>
+    </div>
+    <p class="legend">試試看：先快轉 10 年看五個累積帶維持／成長，再把清理強度拉到 20%/年並關閉連續排放快轉 10 年——核心區粒子以指數衰減。把 Ekman 輻合拉到 0，累積帶就散掉：光有旋轉不會累積，輻合才是關鍵。注意多數河口粒子先在近岸擱淺或沿岸漂移，能進入環流的是少數，這與真實觀測一致。</p>
+  </section>
+
+  <section class="card">
+    <h2>模型說明（示意模型，非真實海洋預報）</h2>
+    <p>每個環流以解析流場表示。距中心 <code>r</code> 處的切向流速為 <code>v<sub>t</sub> = σ·S·(r/R)·exp(½(1−(r/R)²))</code>，在 <code>r=R</code> 達峰值 <code>S</code>；<code>σ</code> 決定旋向（北半球順時針、南半球逆時針）。Ekman 輻合速度 <code>v<sub>c</sub> = −k·S·exp(½(1−(r/R)²))·(d/R)</code> 指向中心，模擬風應力造成的表層輻合——這是漂浮物在環流中心累積的主因。西邊界流（黑潮、灣流、巴西流、阿古拉斯流、東澳流）以沿線段的高斯噴流示意，把近岸排放帶往外洋。</p>
+    <p>粒子以 RK2（中點法）平流積分，另加：風阻項 <code>windage × 風場</code>（信風向西、中緯西風向東的風格化緯向風）、隨機擴散（每步位移標準差 <code>√(2D·Δt)</code>）、碰到簡化陸地時以機率擱淺（其餘被海岸擋下）。清理情境：核心區（距中心 ≤16°）內粒子每年以設定比例被移除（指數衰減）。</p>
+    <p>簡化與限制：流場是手寫的風格化函數，不是實測或數值模式資料；沒有季節變化、聖嬰現象、垂直混合、生物附著下沉、紫外線碎裂；陸地輪廓與河口位置高度簡化；粒子不代表真實質量。真實「太平洋垃圾帶」是稀疏的濃度梯度而非固體島嶼，本頁熱區圖的相對濃度僅供概念理解。</p>
+  </section>
+</main>
+<footer>
+  <p>免責聲明：本頁為教育／示意用途的示意模型，流場、陸地輪廓與釋放點皆為風格化簡化，不是真實海洋預報，也不能用於航行、清理作業規劃或政策估算。所有運算皆在本機瀏覽器進行，不收集任何資料。</p>
+</footer>
+
+<script>
+(function(){
+'use strict';
+/* ---------- deterministic RNG ---------- */
+function mulberry32(seed){var a=seed>>>0;return function(){a|=0;a=a+0x6D2B79F5|0;var t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+function randn(rng){var u=0,v=0;while(u===0)u=rng();while(v===0)v=rng();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v);}
+/* cheap approx-normal (Irwin-Hall, sd=1) for diffusion steps */
+function approxNormal(rng){return (rng()+rng()+rng())*2-3;}
+
+/* ---------- geography (stylized) ---------- */
+var LAT_MIN=-60, LAT_MAX=75, CORE_R=16;
+var GYRES=[
+  {id:'npac',name:'北太平洋環流',lon:-150,lat:32,R:26,sign:-1},
+  {id:'spac',name:'南太平洋環流',lon:-110,lat:-28,R:24,sign: 1},
+  {id:'natl',name:'北大西洋環流',lon:-40, lat:30,R:22,sign:-1},
+  {id:'satl',name:'南大西洋環流',lon:-15, lat:-25,R:20,sign: 1},
+  {id:'ind', name:'印度洋環流',  lon: 85, lat:-30,R:22,sign: 1}
+];
+/* western boundary current jets: Gaussian jets along segments [lon1,lat1]->[lon2,lat2] */
+var JETS=[
+  {name:'黑潮',a:[121,24],b:[138,34],w:3.5,speed:0.13},
+  {name:'黑潮延伸流',a:[138,34],b:[172,39],w:4.5,speed:0.07},
+  {name:'灣流',a:[-81,26],b:[-71,38],w:3.5,speed:0.13},
+  {name:'北大西洋流',a:[-71,38],b:[-42,43],w:4.5,speed:0.07},
+  {name:'巴西流',a:[-49,-18],b:[-56,-38],w:4,speed:0.09},
+  {name:'阿古拉斯流',a:[36,-24],b:[31,-39],w:3.5,speed:0.11},
+  {name:'東澳流',a:[156,-27],b:[153,-39],w:3.5,speed:0.09}
+];
+JETS.forEach(function(j){
+  var dx=j.b[0]-j.a[0],dy=j.b[1]-j.a[1];
+  j.len=Math.sqrt(dx*dx+dy*dy);j.dx=dx/j.len;j.dy=dy/j.len;
+});
+var SOURCES=[
+  {name:'長江口',lon:124,lat:30,weight:3},
+  {name:'珠江口',lon:114,lat:21,weight:2},
+  {name:'湄公河口',lon:109,lat:8,weight:2},
+  {name:'恆河口',lon:90,lat:20,weight:3},
+  {name:'印度河口',lon:66,lat:23,weight:1},
+  {name:'尼羅河口',lon:31,lat:33,weight:1},
+  {name:'剛果河口',lon:11,lat:-7,weight:1},
+  {name:'密西西比河口',lon:-89,lat:28,weight:2},
+  {name:'亞馬遜河口',lon:-47,lat:1,weight:2}
+];
+/* crude continent polygons [lon,lat] — highly simplified, for beaching only */
+var LAND=[
+[[-168,66],[-140,70],[-125,71],[-110,68],[-95,69],[-85,66],[-80,62],[-78,58],[-65,50],[-60,46],[-70,42],[-74,38],[-76,35],[-80,32],[-81,26],[-84,30],[-89,30],[-94,29],[-97,26],[-97,22],[-94,18],[-90,21],[-87,21],[-88,16],[-83,9],[-79,9],[-83,15],[-90,14],[-95,16],[-97,16],[-102,18],[-105,20],[-110,24],[-114,29],[-117,33],[-122,37],[-124,46],[-130,54],[-145,60],[-158,58],[-165,60]],
+[[-79,9],[-72,12],[-64,10],[-52,5],[-50,0],[-44,-3],[-35,-8],[-39,-15],[-40,-22],[-48,-26],[-52,-33],[-58,-39],[-65,-41],[-65,-45],[-67,-50],[-68,-55],[-71,-54],[-74,-50],[-73,-44],[-73,-37],[-71,-30],[-70,-20],[-75,-15],[-79,-8],[-80,-4],[-77,4],[-77,7]],
+[[-6,35],[10,37],[20,32],[30,31],[34,28],[38,22],[43,12],[48,11],[51,12],[48,5],[42,-2],[40,-10],[38,-18],[35,-24],[32,-29],[26,-34],[19,-35],[17,-32],[14,-22],[12,-15],[13,-5],[9,0],[9,4],[-2,5],[-8,5],[-13,8],[-17,15],[-16,21],[-13,27],[-9,31]],
+[[-9,43],[-2,49],[0,51],[5,53],[8,55],[10,57],[18,56],[21,60],[25,66],[30,70],[45,68],[60,69],[75,72],[90,75],[105,77],[120,73],[140,72],[160,70],[178,66],[170,60],[158,52],[150,45],[142,42],[140,36],[129,33],[122,31],[120,25],[110,20],[108,12],[104,8],[100,6],[98,10],[94,17],[91,22],[86,20],[80,13],[77,8],[72,20],[66,25],[57,26],[52,28],[48,30],[44,29],[39,21],[35,29],[36,36],[30,36],[27,37],[22,37],[19,42],[12,44],[7,44],[3,43],[-2,37],[-6,36],[-9,37]],
+[[113,-22],[114,-28],[115,-34],[118,-35],[124,-33],[130,-32],[135,-35],[138,-36],[140,-38],[145,-38],[150,-37],[153,-32],[153,-26],[151,-24],[149,-20],[146,-19],[143,-15],[142,-11],[142,-14],[141,-17],[136,-15],[136,-12],[132,-11],[130,-13],[126,-14],[122,-17],[118,-20],[114,-21]],
+[[-45,60],[-42,65],[-50,70],[-55,72],[-58,76],[-45,80],[-30,82],[-20,80],[-22,76],[-30,68],[-40,62]],
+[[95,5],[100,0],[105,-5],[103,-4],[98,2]],
+[[109,1],[113,4],[118,2],[117,-2],[111,-3]],
+[[131,-1],[138,-2],[146,-6],[150,-9],[143,-8],[136,-4],[132,-3]],
+[[130,31],[133,34],[137,35],[140,36],[141,40],[142,44],[140,42],[138,38],[135,34],[131,33]],
+[[-5,50],[-3,53],[-5,56],[-8,55],[-6,52]],
+[[167,-45],[172,-41],[174,-37],[178,-38],[175,-40],[172,-43],[169,-46]]
+];
+var LAND_BBOX=LAND.map(function(poly){
+  var b=[Infinity,Infinity,-Infinity,-Infinity];
+  poly.forEach(function(pt){
+    if(pt[0]<b[0])b[0]=pt[0];if(pt[1]<b[1])b[1]=pt[1];
+    if(pt[0]>b[2])b[2]=pt[0];if(pt[1]>b[3])b[3]=pt[1];
+  });
+  return b;
+});
+function wrapLon(lon){while(lon>=180)lon-=360;while(lon<-180)lon+=360;return lon;}
+function pointInPolygon(lon,lat,poly){
+  var inside=false;
+  for(var i=0,j=poly.length-1;i<poly.length;j=i++){
+    var xi=poly[i][0],yi=poly[i][1],xj=poly[j][0],yj=poly[j][1];
+    if(((yi>lat)!==(yj>lat))&&(lon<(xj-xi)*(lat-yi)/(yj-yi)+xi))inside=!inside;
+  }
+  return inside;
+}
+function pointInLand(lon,lat){
+  for(var i=0;i<LAND.length;i++){
+    var b=LAND_BBOX[i];
+    if(lon<b[0]||lon>b[2]||lat<b[1]||lat>b[3])continue;
+    if(pointInPolygon(lon,lat,LAND[i]))return true;
+  }
+  return false;
+}
+/* 1-degree land mask for fast stepping (exact pointInLand stays available) */
+var LAND_GRID=(function(){
+  var grid=new Uint8Array(360*135);
+  for(var j=0;j<135;j++)for(var i=0;i<360;i++)
+    grid[j*360+i]=pointInLand(-179.5+i,-59.5+j)?1:0;
+  return grid;
+})();
+function landGridAt(lon,lat){
+  var i=Math.floor(lon+180),j=Math.floor(lat+60);
+  if(i<0)i=0;if(i>359)i=359;
+  if(j<0)j=0;if(j>134)j=134;
+  return LAND_GRID[j*360+i]===1;
+}
+
+/* ---------- velocity field ---------- */
+var DEFAULTS={strength:0.055,convergence:0.25,windage:0.01,diffusion:0.015,
+  cleanupPct:0,releaseRate:2,beachRate:0.012};
+/* stylized zonal wind (deg/day): trades westward at tropics, westerlies eastward mid-latitudes */
+function windAt(lon,lat){
+  var phi=lat/60;
+  var u=4.5*((3*phi*phi-1)/2);
+  var v=-1.7*Math.sin(Math.PI*Math.max(-1,Math.min(1,phi)))*Math.exp(-(phi/0.55)*(phi/0.55));
+  return {u:u,v:v};
+}
+function velocityInto(lon,lat,p,out){
+  var u=0,v=0,i;
+  var gyres=p.gyres||GYRES;
+  for(i=0;i<gyres.length;i++){
+    var g=gyres[i];
+    var dx=wrapLon(lon-g.lon),dy=lat-g.lat;
+    var r2=dx*dx+dy*dy;
+    var cutoff=3.2*g.R;
+    if(r2>cutoff*cutoff)continue;
+    var r=Math.sqrt(r2),q=r/g.R;
+    var env=Math.exp(0.5*(1-q*q));
+    if(r>1e-9){
+      var vt=g.sign*p.strength*q*env;         /* tangential speed, peak S at r=R */
+      u+=vt*(-dy/r);v+=vt*(dx/r);             /* CCW unit tangent (-dy,dx)/r */
+    }
+    var kc=-p.convergence*p.strength*env/g.R; /* Ekman convergence toward center */
+    u+=kc*dx;v+=kc*dy;
+  }
+  if(p.jets!==false){
+    for(i=0;i<JETS.length;i++){
+      var j=JETS[i];
+      var px=wrapLon(lon-j.a[0]),py=lat-j.a[1];
+      var t=px*j.dx+py*j.dy;
+      if(t<0)t=0;else if(t>j.len)t=j.len;
+      var ex=px-t*j.dx,ey=py-t*j.dy;
+      var d2=ex*ex+ey*ey,cut=3*j.w;
+      if(d2>cut*cut)continue;
+      var taper=Math.sqrt(Math.max(0,Math.sin(Math.PI*t/j.len)));
+      var sp=j.speed*Math.exp(-d2/(j.w*j.w))*taper;
+      u+=sp*j.dx;v+=sp*j.dy;
+    }
+  }
+  if(p.windage){
+    var w=windAt(lon,lat);
+    u+=p.windage*w.u;v+=p.windage*w.v;
+  }
+  out.u=u;out.v=v;
+  return out;
+}
+function velocityAt(lon,lat,params){
+  return velocityInto(lon,lat,params||DEFAULTS,{u:0,v:0});
+}
+function nearestGyreDist(lon,lat){
+  var best=Infinity;
+  for(var i=0;i<GYRES.length;i++){
+    var dx=wrapLon(lon-GYRES[i].lon),dy=lat-GYRES[i].lat;
+    var d=dx*dx+dy*dy;
+    if(d<best)best=d;
+  }
+  return Math.sqrt(best);
+}
+
+/* ---------- simulation ---------- */
+function createSim(opts){
+  opts=opts||{};
+  var sim={
+    rng:mulberry32(opts.seed==null?20261214:opts.seed),
+    params:Object.assign({},DEFAULTS,opts.params||{}),
+    particles:[],timeDays:0,released:0,removed:0,releaseAcc:0
+  };
+  var initial=opts.initial==null?2500:opts.initial;
+  var mode=opts.mode||'mixed';
+  if(initial>0&&mode!=='none'){
+    var nCore=mode==='mixed'?Math.round(initial*0.4):0;
+    var nSrc=mode==='sources'?initial:(mode==='mixed'?Math.round(initial*0.3):0);
+    var nUni=initial-nCore-nSrc;
+    var i,tries,lon,lat;
+    for(i=0;i<nCore;i++){                     /* pre-existing accumulation patches */
+      var g=GYRES[Math.floor(sim.rng()*GYRES.length)];
+      for(tries=0;tries<12;tries++){
+        lon=wrapLon(g.lon+randn(sim.rng)*7);
+        lat=Math.max(LAT_MIN,Math.min(LAT_MAX,g.lat+randn(sim.rng)*7));
+        if(!pointInLand(lon,lat))break;
+      }
+      sim.particles.push({lon:lon,lat:lat,state:'afloat'});sim.released++;
+    }
+    if(nSrc>0)releaseParticles(sim,nSrc);
+    var placed=0;tries=0;
+    while(placed<nUni&&tries<nUni*40+100){
+      tries++;
+      lon=-180+360*sim.rng();lat=-56+128*sim.rng();
+      if(pointInLand(lon,lat))continue;
+      sim.particles.push({lon:lon,lat:lat,state:'afloat'});
+      sim.released++;placed++;
+    }
+  }
+  return sim;
+}
+function pickSource(rng){
+  var total=0,i;
+  for(i=0;i<SOURCES.length;i++)total+=SOURCES[i].weight;
+  var x=rng()*total;
+  for(i=0;i<SOURCES.length;i++){x-=SOURCES[i].weight;if(x<=0)return SOURCES[i];}
+  return SOURCES[SOURCES.length-1];
+}
+function releaseParticles(sim,n,source){
+  var added=0;
+  for(var i=0;i<n;i++){
+    var s=source||pickSource(sim.rng);
+    var lon=s.lon,lat=s.lat,ok=false;
+    for(var t=0;t<12&&!ok;t++){
+      lon=wrapLon(s.lon+randn(sim.rng)*1.4);
+      lat=Math.max(LAT_MIN,Math.min(LAT_MAX,s.lat+randn(sim.rng)*1.4));
+      ok=!pointInLand(lon,lat);
+    }
+    if(!ok){lon=s.lon;lat=s.lat;}
+    sim.particles.push({lon:lon,lat:lat,state:'afloat'});
+    sim.released++;added++;
+  }
+  return added;
+}
+function stepSim(sim,dtDays){
+  if(!(dtDays>0))return sim;
+  var p=sim.params,rng=sim.rng,parts=sim.particles;
+  var nSub=Math.max(1,Math.ceil(dtDays/4));
+  var h=dtDays/nSub;
+  var sigma=Math.sqrt(2*p.diffusion*h);
+  var pRemove=p.cleanupPct>0?1-Math.exp(-(p.cleanupPct/100)*h/365):0;
+  var pBeach=1-Math.exp(-(p.beachRate||0)*h);
+  var v1={u:0,v:0},v2={u:0,v:0};
+  for(var s=0;s<nSub;s++){
+    for(var i=0;i<parts.length;i++){
+      var pt=parts[i];
+      if(pt.state!=='afloat')continue;
+      /* RK2 midpoint advection */
+      velocityInto(pt.lon,pt.lat,p,v1);
+      var mlon=wrapLon(pt.lon+v1.u*h/2),mlat=pt.lat+v1.v*h/2;
+      velocityInto(mlon,mlat,p,v2);
+      var nlon=wrapLon(pt.lon+v2.u*h+approxNormal(rng)*sigma);
+      var nlat=pt.lat+v2.v*h+approxNormal(rng)*sigma;
+      if(nlat>LAT_MAX)nlat=LAT_MAX;
+      if(nlat<LAT_MIN)nlat=LAT_MIN;
+      if(landGridAt(nlon,nlat)){
+        if(rng()<pBeach){pt.state='beached';continue;}
+        /* coast blocks the move; particle stays and may drift alongshore */
+      }else{
+        pt.lon=nlon;pt.lat=nlat;
+      }
+      if(pRemove>0&&nearestGyreDist(pt.lon,pt.lat)<=CORE_R&&rng()<pRemove){
+        pt.state='removed';sim.removed++;
+      }
+    }
+  }
+  sim.timeDays+=dtDays;
+  return sim;
+}
+/* advance with optional continuous release from river mouths */
+function advance(sim,days,continuous){
+  if(continuous&&sim.params.releaseRate>0&&sim.particles.length<14000){
+    sim.releaseAcc+=sim.params.releaseRate*days;
+    var n=Math.floor(sim.releaseAcc);
+    sim.releaseAcc-=n;
+    if(n>0)releaseParticles(sim,n);
+  }
+  return stepSim(sim,days);
+}
+function heatmap(sim,cols,rows){
+  cols=cols||72;rows=rows||27;
+  var grid=new Array(cols*rows).fill(0);
+  var total=0,max=0;
+  for(var i=0;i<sim.particles.length;i++){
+    var pt=sim.particles[i];
+    if(pt.state!=='afloat')continue;
+    var cx=Math.floor((pt.lon+180)/360*cols);
+    var cy=Math.floor((pt.lat-LAT_MIN)/(LAT_MAX-LAT_MIN)*rows);
+    cx=Math.max(0,Math.min(cols-1,cx));cy=Math.max(0,Math.min(rows-1,cy));
+    var idx=cy*cols+cx;
+    grid[idx]++;total++;
+    if(grid[idx]>max)max=grid[idx];
+  }
+  return {grid:grid,cols:cols,rows:rows,max:max,total:total};
+}
+function stats(sim){
+  var afloat=0,beached=0,removed=0,core=0,distSum=0;
+  for(var i=0;i<sim.particles.length;i++){
+    var pt=sim.particles[i];
+    if(pt.state==='afloat'){
+      afloat++;
+      var d=nearestGyreDist(pt.lon,pt.lat);
+      distSum+=d;
+      if(d<=CORE_R)core++;
+    }else if(pt.state==='beached')beached++;
+    else if(pt.state==='removed')removed++;
+  }
+  var hm=heatmap(sim);
+  var uniform=afloat>0?afloat/(hm.cols*hm.rows):0;
+  return {
+    timeDays:sim.timeDays,years:sim.timeDays/365,
+    released:sim.released,afloat:afloat,beached:beached,removed:removed,
+    coreCount:core,coreFraction:afloat?core/afloat:0,
+    meanDistToCenter:afloat?distSum/afloat:NaN,
+    peakCell:hm.max,peakShare:afloat?hm.max/afloat:0,
+    concentrationRatio:uniform>0?hm.max/uniform:0
+  };
+}
+
+/* ---------- UI ---------- */
+var sim=createSim();
+var playing=true,showHeat=false,continuous=true,speed=4;
+var cv=document.getElementById('cv');
+var ctx=cv&&cv.getContext?cv.getContext('2d'):null;
+function X(lon){return (lon+180)/360*cv.width;}
+function Y(lat){return (LAT_MAX-lat)/(LAT_MAX-LAT_MIN)*cv.height;}
+function draw(){
+  if(!ctx||!cv)return;
+  var W=cv.width,H=cv.height;
+  var grad=ctx.createLinearGradient(0,0,0,H);
+  grad.addColorStop(0,'#0d3a5c');grad.addColorStop(0.5,'#0a2e4a');grad.addColorStop(1,'#082740');
+  ctx.fillStyle=grad;ctx.fillRect(0,0,W,H);
+  if(showHeat){
+    var hm=heatmap(sim,72,27);
+    var cw=W/hm.cols,ch=H/hm.rows;
+    for(var cy=0;cy<hm.rows;cy++)for(var cx=0;cx<hm.cols;cx++){
+      var c=hm.grid[(hm.rows-1-cy)*hm.cols+cx];
+      if(!c)continue;
+      var t=Math.min(1,c/Math.max(1,hm.max));
+      ctx.fillStyle='rgba(255,'+Math.round(190-140*t)+',40,'+(0.12+0.75*t)+')';
+      ctx.fillRect(cx*cw,cy*ch,cw+1,ch+1);
+    }
+  }
+  ctx.fillStyle='#2e5d43';ctx.strokeStyle='#3f7d5a';ctx.lineWidth=1;
+  for(var i=0;i<LAND.length;i++){
+    ctx.beginPath();
+    for(var j=0;j<LAND[i].length;j++){
+      var px=X(LAND[i][j][0]),py=Y(LAND[i][j][1]);
+      if(j===0)ctx.moveTo(px,py);else ctx.lineTo(px,py);
+    }
+    ctx.closePath();ctx.fill();ctx.stroke();
+  }
+  ctx.font='13px system-ui,sans-serif';ctx.textAlign='center';
+  for(var g=0;g<GYRES.length;g++){
+    var gy=GYRES[g],gx=X(gy.lon),gyy=Y(gy.lat);
+    var rx=CORE_R/360*W,ry=CORE_R/(LAT_MAX-LAT_MIN)*H;
+    ctx.strokeStyle='rgba(57,194,215,0.55)';ctx.setLineDash([5,5]);
+    ctx.beginPath();ctx.ellipse(gx,gyy,rx,ry,0,0,Math.PI*2);ctx.stroke();
+    ctx.setLineDash([]);
+    var a0=-0.4,a1=a0+(gy.sign<0?1.5:-1.5);
+    ctx.strokeStyle='rgba(232,242,248,0.8)';ctx.lineWidth=2;
+    ctx.beginPath();ctx.ellipse(gx,gyy,rx*0.72,ry*0.72,0,a0,a1,gy.sign>0);ctx.stroke();
+    var ex=gx+rx*0.72*Math.cos(a1),ey=gyy+ry*0.72*Math.sin(a1);
+    ctx.fillStyle='rgba(232,242,248,0.9)';
+    ctx.beginPath();ctx.arc(ex,ey,3.2,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle='rgba(232,242,248,0.92)';
+    ctx.fillText(gy.name,gx,gyy-ry-7);
+  }
+  ctx.fillStyle='#ff5d5d';
+  for(var s2=0;s2<SOURCES.length;s2++){
+    ctx.beginPath();ctx.arc(X(SOURCES[s2].lon),Y(SOURCES[s2].lat),3.4,0,Math.PI*2);ctx.fill();
+  }
+  for(var k=0;k<sim.particles.length;k++){
+    var pt=sim.particles[k];
+    if(pt.state==='removed')continue;
+    ctx.fillStyle=pt.state==='beached'?'rgba(176,137,104,0.85)':'rgba(255,209,102,0.9)';
+    ctx.fillRect(X(pt.lon)-1,Y(pt.lat)-1,2.2,2.2);
+  }
+}
+function fmt(n){return n.toLocaleString('en-US');}
+function refreshStats(){
+  var st=stats(sim);
+  var set=function(id,txt){var el=document.getElementById(id);if(el)el.textContent=txt;};
+  set('stTime',st.years.toFixed(1)+' 年');
+  set('stAfloat',fmt(st.afloat));
+  set('stBeached',fmt(st.beached));
+  set('stRemoved',fmt(st.removed));
+  set('stReleased',fmt(st.released));
+  set('stCore',(st.coreFraction*100).toFixed(1)+'%');
+  set('stPeak','×'+st.concentrationRatio.toFixed(1));
+  set('stDist',isFinite(st.meanDistToCenter)?st.meanDistToCenter.toFixed(1)+'°':'—');
+}
+function bindSlider(id,labelId,format,apply){
+  var el=document.getElementById(id),lab=document.getElementById(labelId);
+  if(!el)return;
+  var update=function(){var v=parseFloat(el.value);if(lab)lab.textContent=format(v);apply(v);};
+  el.addEventListener('input',update);update();
+}
+bindSlider('inWindage','vWindage',function(v){return v.toFixed(1)+'%';},function(v){sim.params.windage=v/100;});
+bindSlider('inConv','vConv',function(v){return v.toFixed(2);},function(v){sim.params.convergence=v;});
+bindSlider('inDiff','vDiff',function(v){return v.toFixed(4);},function(v){sim.params.diffusion=v;});
+bindSlider('inStrength','vStrength',function(v){return v.toFixed(3);},function(v){sim.params.strength=v;});
+bindSlider('inCleanup','vCleanup',function(v){return v.toFixed(0)+'%／年';},function(v){sim.params.cleanupPct=v;});
+bindSlider('inRate','vRate',function(v){return v.toFixed(1)+' 顆/日';},function(v){sim.params.releaseRate=v;});
+bindSlider('inSpeed','vSpeed',function(v){return v.toFixed(1)+' 日/幀';},function(v){speed=v;});
+
+var btnPlay=document.getElementById('btnPlay');
+if(btnPlay)btnPlay.addEventListener('click',function(){
+  playing=!playing;
+  btnPlay.textContent=playing?'⏸ 暫停':'▶ 播放';
+});
+function on(id,fn){var el=document.getElementById(id);if(el)el.addEventListener('click',fn);}
+on('btnBurst',function(){releaseParticles(sim,500);draw();refreshStats();});
+on('btnYear',function(){advance(sim,365,continuous);draw();refreshStats();});
+on('btnDecade',function(){advance(sim,3650,continuous);draw();refreshStats();});
+on('btnReset',function(){
+  var keep=Object.assign({},sim.params);
+  sim=createSim({params:keep});
+  draw();refreshStats();
+});
+var chkHeat=document.getElementById('chkHeat');
+if(chkHeat)chkHeat.addEventListener('change',function(){showHeat=chkHeat.checked;draw();});
+var chkCont=document.getElementById('chkCont');
+if(chkCont)chkCont.addEventListener('change',function(){continuous=chkCont.checked;});
+
+var frame=0;
+function loop(){
+  if(playing){
+    advance(sim,speed,continuous);
+    draw();
+    if(++frame%10===0)refreshStats();
+  }
+  if(typeof requestAnimationFrame==='function')requestAnimationFrame(loop);
+}
+draw();refreshStats();
+if(typeof requestAnimationFrame==='function')requestAnimationFrame(loop);
+
+window.__app={
+  GYRES:GYRES,JETS:JETS,SOURCES:SOURCES,LAND:LAND,DEFAULTS:DEFAULTS,CORE_R:CORE_R,
+  LAT_MIN:LAT_MIN,LAT_MAX:LAT_MAX,
+  mulberry32:mulberry32,randn:randn,wrapLon:wrapLon,
+  pointInLand:pointInLand,pointInPolygon:pointInPolygon,landGridAt:landGridAt,
+  windAt:windAt,velocityAt:velocityAt,nearestGyreDist:nearestGyreDist,
+  createSim:createSim,releaseParticles:releaseParticles,
+  stepSim:stepSim,advance:advance,heatmap:heatmap,stats:stats,
+  getSim:function(){return sim;}
+};
+})();
+</script>
+</body>
+</html>
